@@ -1,0 +1,1566 @@
+import React, { useState, useEffect, useMemo, useRef, Fragment } from 'react';
+import { 
+  Plus, 
+  Trash2, 
+  Upload, 
+  PieChart, 
+  Settings, 
+  Wallet, 
+  ArrowUpCircle, 
+  ArrowDownCircle, 
+  Search,
+  X,
+  Save, 
+  CreditCard, 
+  ArrowUpDown,
+  Tag, 
+  ChevronRight, 
+  ChevronDown,
+  Activity,
+  Calendar,
+  TrendingUp,
+  TrendingDown,
+  Filter,
+  ArrowRight,
+  Target,
+  Percent,
+  Info,
+  AlertCircle,
+  BellRing,
+  Download,
+  ChevronUp,
+  ListFilter,
+  ChevronLeft,
+  Sparkles,
+  Loader2,
+  BrainCircuit,
+  FileJson,
+  FolderOpen,
+  CalendarDays,
+  LayoutGrid,
+  Columns,
+  CalendarRange,
+  Infinity as AllIcon,
+  CalendarSearch,
+  FileSpreadsheet,
+  MousePointer2,
+  Building2,
+  User as UserIcon,
+  Layers,
+  LineChart as ChartIcon,
+  PiggyBank,
+  MoreHorizontal,
+  Copy
+} from 'lucide-react';
+import { motion, AnimatePresence, animate } from 'framer-motion';
+import { initializeApp } from 'firebase/app';
+import { getAuth, onAuthStateChanged, signInAnonymously, signInWithCustomToken } from 'firebase/auth';
+import { 
+  getFirestore, 
+  doc, 
+  setDoc, 
+  onSnapshot 
+} from 'firebase/firestore';
+
+// --- KONFIGURACJA FIREBASE ---
+const firebaseConfig = JSON.parse(__firebase_config);
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+
+const appId = 'finflow-pro-cloud-v1';
+
+// --- POMOCNIKI LOGIKI I DATY ---
+
+const escapeRegExp = (string) => string.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+const testKeyword = (kw, text) => {
+  if (!kw) return false;
+  try {
+    const regex = new RegExp(`(^|[^\\p{L}\\p{N}])` + escapeRegExp(kw) + `([^\\p{L}\\p{N}]|$)`, 'iu');
+    return regex.test(text);
+  } catch (e) {
+    const regex = new RegExp(`(^|[^a-zA-Z0-9ąćęłńóśźżĄĆĘŁŃÓŚŹŻ])` + escapeRegExp(kw) + `([^a-zA-Z0-9ąćęłńóśźżĄĆĘŁŃÓŚŹŻ]|$)`, 'i');
+    return regex.test(text);
+  }
+};
+
+const getISOWeek = (date) => {
+  const d = new Date(date);
+  d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() + 4 - (d.getDay() || 7));
+  const yearStart = new Date(d.getFullYear(), 0, 1);
+  return Math.ceil((((d - yearStart) / 86400000) + 1) / 7);
+};
+
+const getWeeksInYear = (year) => {
+  const d = new Date(year, 11, 31);
+  const week = getISOWeek(d);
+  return week === 1 ? getISOWeek(new Date(year, 11, 24)) : week;
+};
+
+const formatCurrency = (val) => {
+  if (isNaN(val)) return "0,00 PLN";
+  return new Intl.NumberFormat('pl-PL', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+    useGrouping: true
+  }).format(val) + " PLN";
+};
+
+const calculatePrevPeriod = (type, period) => {
+  if (!period || typeof period !== 'string' || period === "Wybierz...") return null;
+  try {
+    if (type === "month" && /^\d{4}-\d{2}$/.test(period)) {
+      const [y, m] = period.split("-").map(Number);
+      const d = new Date(y, m - 2, 1);
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    }
+    if (type === "year" && /^\d{4}$/.test(period)) return (parseInt(period) - 1).toString();
+    if (type === "quarter" && period.includes("-Q")) {
+      const parts = period.split("-Q");
+      let py = parseInt(parts[0]), pq = parseInt(parts[1]) - 1;
+      if (pq === 0) { pq = 4; py -= 1; }
+      return `${py}-Q${pq}`;
+    }
+    if (type === "half" && period.includes("-H")) {
+      const parts = period.split("-H");
+      let py = parseInt(parts[0]), ph = parseInt(parts[1]) - 1;
+      if (ph === 0) { ph = 2; py -= 1; }
+      return `${py}-H${ph}`;
+    }
+    if (type === "week" && period.includes("-W")) {
+      const parts = period.split("-W");
+      const y = parseInt(parts[0]);
+      const w = parseInt(parts[1]);
+      if (w === 1) return `${y - 1}-W${String(getWeeksInYear(y - 1)).padStart(2, '0')}`;
+      return `${y}-W${String(w - 1).padStart(2, '0')}`;
+    }
+  } catch (e) { return null; }
+  return null;
+};
+
+// --- KOMPONENTY UI ---
+
+const EditableText = ({ initialValue, onSave, className = "" }) => {
+  const [isEditing, setIsEditing] = useState(false);
+  const [val, setVal] = useState(initialValue);
+  useEffect(() => { setVal(initialValue); }, [initialValue]);
+  const handleKeyDown = (e) => {
+    if (e.key === 'Enter') { onSave(val); setIsEditing(false); }
+    if (e.key === 'Escape') { setVal(initialValue); setIsEditing(false); }
+  };
+  if (isEditing) return (<input autoFocus value={val} onChange={(e) => setVal(e.target.value)} onKeyDown={handleKeyDown} onBlur={() => { onSave(val); setIsEditing(false); }} className={`bg-white dark:bg-slate-800 px-2 py-0.5 rounded outline-none border border-emerald-500 shadow-sm ${className}`} />);
+  return <span onClick={(e) => { e.stopPropagation(); setIsEditing(true); }} className={`cursor-pointer hover:text-emerald-500 transition-colors ${className}`}>{val}</span>;
+};
+
+const EditableNumber = ({ initialValue, onSave, placeholder = "" }) => {
+  const [isEditing, setIsEditing] = useState(false);
+  const [val, setVal] = useState(initialValue);
+  useEffect(() => { setVal(initialValue); }, [initialValue]);
+  const handleKeyDown = (e) => {
+    if (e.key === 'Enter') { onSave(val); setIsEditing(false); }
+    if (e.key === 'Escape') { setVal(initialValue); setIsEditing(false); }
+  };
+  if (isEditing) return (<input autoFocus type="number" value={isNaN(val) ? '' : val} onChange={(e) => setVal(e.target.value)} onKeyDown={handleKeyDown} onBlur={() => { onSave(val); setIsEditing(false); }} className={`bg-white dark:bg-slate-800 px-1 py-0.5 rounded outline-none border border-emerald-500 shadow-sm text-center w-12 text-slate-900 dark:text-slate-100 text-[10px]`} placeholder={placeholder} />);
+  const displayVal = initialValue === -1000000 || initialValue === 1000000 || isNaN(initialValue) || initialValue === null ? placeholder : initialValue;
+  return <span onClick={(e) => { e.stopPropagation(); setIsEditing(true); }} className={`cursor-pointer hover:text-emerald-500 transition-colors text-slate-600 dark:text-slate-300 font-black`}>{displayVal}</span>;
+};
+
+const NavTooltip = ({ text }) => (
+  <div className="absolute bottom-full mb-3 left-1/2 -translate-x-1/2 px-3 py-1.5 bg-slate-900 text-white text-[10px] font-black uppercase tracking-widest rounded-lg opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap shadow-xl border border-slate-700/50 z-[500]">
+    {text}
+    <div className="absolute top-full left-1/2 -translate-x-1/2 border-8 border-transparent border-t-slate-900" />
+  </div>
+);
+
+const Counter = ({ value }) => {
+  const [displayValue, setDisplayValue] = useState(0);
+  useEffect(() => {
+    const controls = animate(displayValue, value || 0, {
+      duration: 1.2,
+      ease: [0.16, 1, 0.3, 1],
+      onUpdate: (latest) => setDisplayValue(latest)
+    });
+    return () => controls.stop();
+  }, [value]);
+  return <span>{formatCurrency(displayValue).replace(" PLN", "")}</span>;
+};
+
+const Toast = ({ message, type, onClose }) => (
+  <motion.div 
+    initial={{ opacity: 0, y: 50, x: "-50%" }}
+    animate={{ opacity: 1, y: 0, x: "-50%" }}
+    exit={{ opacity: 0, y: 20, x: "-50%" }}
+    className={`fixed bottom-24 left-1/2 z-[500] px-6 py-3 rounded-2xl flex items-center gap-3 border shadow-2xl ${
+      type === 'success' ? 'bg-emerald-600 border-emerald-500 text-white' : 'bg-rose-600 border-rose-500 text-white'
+    }`}
+  >
+    <Activity size={18} />
+    <span className="text-xs font-black uppercase tracking-widest">{message}</span>
+    <button onClick={onClose} className="ml-2 hover:opacity-50"><X size={14}/></button>
+  </motion.div>
+);
+
+const SectionTitle = ({ title, icon: IconComp, colorClass = "text-slate-900 dark:text-white" }) => (
+  <div className={`text-lg font-black uppercase tracking-tighter flex items-center gap-2 ${colorClass}`}>
+    {IconComp && <IconComp size={20} />}
+    <span>{title}</span>
+  </div>
+);
+
+const Card = ({ children, className = "" }) => (
+  <div className={`bg-white dark:bg-slate-900 rounded-[24px] border border-slate-100 dark:border-slate-800 shadow-[0_8px_30px_rgb(0,0,0,0.04)] dark:shadow-[0_8px_30px_rgb(0,0,0,0.15)] overflow-hidden ${className}`}>
+    {children}
+  </div>
+);
+
+const CategoryProgressBar = ({ progress, color = "#e11d48", label, value, limit, onClick }) => {
+  const amountVal = parseFloat(value.replace(/[^0-9,-]/g, '').replace(',', '.')) || 0;
+  const isOverLimit = limit > 0 && Math.abs(amountVal) > limit;
+  const safeProgress = Number(progress) ? Math.min(Number(progress), 100) : 0;
+  
+  return (
+    <div className="mb-2 group cursor-pointer" onClick={onClick}>
+      <div className="flex justify-between items-center mb-1 px-1">
+        <div className="flex items-center gap-2 overflow-hidden">
+          <span className="text-[10px] font-black uppercase tracking-tight text-slate-400 dark:text-slate-500 group-hover:text-emerald-500 transition-colors truncate max-w-[120px]">
+            {label}
+          </span>
+          <span className="text-[11px] font-black text-slate-900 dark:text-slate-100 tabular-nums">
+            {value}
+          </span>
+        </div>
+        {limit > 0 && (
+          <span className={`text-[8px] font-bold px-2 py-0.5 rounded-md border ${
+            isOverLimit 
+              ? 'bg-rose-50 text-rose-600 border-rose-200' 
+              : 'bg-slate-50 text-slate-400 border-slate-100'
+          }`}>
+            Limit: {formatCurrency(limit)}
+          </span>
+        )}
+      </div>
+      <div className="h-1.5 w-full bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden shadow-inner">
+        <motion.div 
+          initial={{ width: 0 }} 
+          animate={{ width: `${safeProgress}%` }} 
+          style={{ backgroundColor: isOverLimit ? '#e11d48' : color }} 
+          className="h-full rounded-full" 
+        />
+      </div>
+    </div>
+  );
+};
+
+const getSmoothPath = (pts) => {
+  if (pts.length === 0) return "";
+  if (pts.length === 1) return `M ${pts[0].x},${pts[0].y}`;
+  let d = `M ${pts[0].x},${pts[0].y}`;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const cx = (pts[i].x + pts[i+1].x) / 2;
+    d += ` C ${cx},${pts[i].y} ${cx},${pts[i+1].y} ${pts[i+1].x},${pts[i+1].y}`;
+  }
+  return d;
+};
+
+const TimeSeriesChart = ({ data, mode = 'all' }) => {
+  const [hoveredPoint, setHoveredPoint] = useState(null);
+
+  if (!data || data.length < 2) return (
+    <div className="h-48 flex items-center justify-center text-slate-300 text-[10px] font-black uppercase tracking-widest">
+      Zbyt mało danych do wygenerowania trendu
+    </div>
+  );
+
+  const showIncome = mode === 'all' || mode === 'income';
+  const showExpense = mode === 'all' || mode === 'expense';
+
+  const sortedData = [...data].sort((a, b) => a.date.localeCompare(b.date));
+  
+  const rawMaxVal = Math.max(...sortedData.map(d => {
+    let m = 0;
+    if (showExpense) m = Math.max(m, d.expense || 0);
+    if (showIncome) m = Math.max(m, d.income || 0);
+    return m;
+  })) || 1;
+  
+  const magnitude = Math.pow(10, Math.floor(Math.log10(rawMaxVal)));
+  let maxVal = Math.ceil(rawMaxVal / (magnitude / 2)) * (magnitude / 2);
+  if (maxVal === rawMaxVal) maxVal += magnitude / 2;
+
+  const width = 800;
+  const height = 240;
+  const paddingLeft = 60;
+  const paddingRight = 20;
+  const paddingTop = 20;
+  const paddingBottom = 40;
+  const innerWidth = width - paddingLeft - paddingRight;
+  const innerHeight = height - paddingTop - paddingBottom;
+
+  const pointsExpense = sortedData.map((d, i) => ({
+    x: (i / (sortedData.length - 1)) * innerWidth + paddingLeft,
+    y: height - (((d.expense || 0) / maxVal) * innerHeight + paddingBottom)
+  }));
+  
+  const pointsIncome = sortedData.map((d, i) => ({
+    x: (i / (sortedData.length - 1)) * innerWidth + paddingLeft,
+    y: height - (((d.income || 0) / maxVal) * innerHeight + paddingBottom)
+  }));
+
+  const smoothPathExp = getSmoothPath(pointsExpense);
+  const smoothPathInc = getSmoothPath(pointsIncome);
+  
+  const fillPathExp = `${smoothPathExp} L ${width - paddingRight},${height-paddingBottom} L ${paddingLeft},${height-paddingBottom} Z`;
+  const fillPathInc = `${smoothPathInc} L ${width - paddingRight},${height-paddingBottom} L ${paddingLeft},${height-paddingBottom} Z`;
+
+  const yTicks = [0, 0.25, 0.5, 0.75, 1].map(p => ({
+    val: formatCurrency(p * maxVal).replace(" PLN", ""),
+    y: height - (p * innerHeight + paddingBottom)
+  }));
+
+  const xTicksCount = Math.min(sortedData.length, 5);
+  const xTicks = [];
+  for(let i = 0; i < xTicksCount; i++) {
+    const idx = Math.floor((i / (xTicksCount - 1)) * (sortedData.length - 1));
+    xTicks.push({
+      label: sortedData[idx].date,
+      x: (idx / (sortedData.length - 1)) * innerWidth + paddingLeft
+    });
+  }
+
+  return (
+    <div className="w-full overflow-hidden pt-4 pb-2 relative">
+      <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-64 overflow-visible font-sans">
+        <defs>
+          <linearGradient id="incomeGradient" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#10b981" stopOpacity="0.2" />
+            <stop offset="100%" stopColor="#10b981" stopOpacity="0" />
+          </linearGradient>
+          <linearGradient id="expenseGradient" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#f43f5e" stopOpacity="0.15" />
+            <stop offset="100%" stopColor="#f43f5e" stopOpacity="0" />
+          </linearGradient>
+        </defs>
+        {yTicks.map((t, i) => (
+          <Fragment key={i}>
+            <line x1={paddingLeft} y1={t.y} x2={width - paddingRight} y2={t.y} stroke="#e2e8f0" strokeDasharray="4 4" strokeWidth="1" className="dark:stroke-slate-800" />
+            <text x={paddingLeft - 10} y={t.y + 3} textAnchor="end" className="fill-slate-400 text-[10px] font-bold tabular-nums">{t.val}</text>
+          </Fragment>
+        ))}
+        
+        {/* Wpływy (Zielone) */}
+        {showIncome && <path d={smoothPathInc} fill="none" stroke="#10b981" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="opacity-90" />}
+        {showIncome && <path d={fillPathInc} fill="url(#incomeGradient)" />}
+        
+        {/* Koszty (Czerwone) */}
+        {showExpense && <path d={smoothPathExp} fill="none" stroke="#f43f5e" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="opacity-90" />}
+        {showExpense && <path d={fillPathExp} fill="url(#expenseGradient)" />}
+        
+        {/* Punkty */}
+        {showIncome && pointsIncome.map((pt, i) => {
+          const d = sortedData[i];
+          return (
+            <circle 
+              key={`inc-${i}`} 
+              cx={pt.x} 
+              cy={pt.y} 
+              r="3" 
+              fill="white" 
+              stroke="#10b981" 
+              strokeWidth="2" 
+              className="cursor-pointer hover:r-5 transition-all z-50"
+              onMouseEnter={() => setHoveredPoint({ x: pt.x, y: pt.y, date: d.date, value: d.income, type: 'Wpływy', color: '#10b981' })}
+              onMouseLeave={() => setHoveredPoint(null)}
+            />
+          );
+        })}
+        {showExpense && pointsExpense.map((pt, i) => {
+          const d = sortedData[i];
+          return (
+            <circle 
+              key={`exp-${i}`} 
+              cx={pt.x} 
+              cy={pt.y} 
+              r="3" 
+              fill="white" 
+              stroke="#f43f5e" 
+              strokeWidth="2" 
+              className="cursor-pointer hover:r-5 transition-all z-50"
+              onMouseEnter={() => setHoveredPoint({ x: pt.x, y: pt.y, date: d.date, value: d.expense, type: 'Koszty', color: '#f43f5e' })}
+              onMouseLeave={() => setHoveredPoint(null)}
+            />
+          );
+        })}
+        
+        {hoveredPoint && (
+          <g className="pointer-events-none transition-all duration-200 z-[100]">
+            <rect 
+              x={Math.max(0, Math.min(width - 100, hoveredPoint.x - 50))} 
+              y={hoveredPoint.y - 55} 
+              width="100" 
+              height="45" 
+              fill="#0f172a" 
+              rx="8" 
+              className="drop-shadow-xl"
+            />
+            <polygon 
+              points={`${hoveredPoint.x - 6},${hoveredPoint.y - 10} ${hoveredPoint.x + 6},${hoveredPoint.y - 10} ${hoveredPoint.x},${hoveredPoint.y - 4}`} 
+              fill="#0f172a" 
+            />
+            <text 
+              x={Math.max(50, Math.min(width - 50, hoveredPoint.x))} 
+              y={hoveredPoint.y - 40} 
+              textAnchor="middle" 
+              fill={hoveredPoint.color} 
+              fontSize="8" 
+              fontWeight="black" 
+              className="uppercase tracking-widest"
+            >
+              {hoveredPoint.type}
+            </text>
+            <text 
+              x={Math.max(50, Math.min(width - 50, hoveredPoint.x))} 
+              y={hoveredPoint.y - 26} 
+              textAnchor="middle" 
+              fill="#fff" 
+              fontSize="11" 
+              fontWeight="bold" 
+              className="tabular-nums"
+            >
+              {formatCurrency(hoveredPoint.value)}
+            </text>
+            <text 
+              x={Math.max(50, Math.min(width - 50, hoveredPoint.x))} 
+              y={hoveredPoint.y - 14} 
+              textAnchor="middle" 
+              fill="#64748b" 
+              fontSize="8" 
+              fontWeight="bold"
+            >
+              {hoveredPoint.date}
+            </text>
+          </g>
+        )}
+
+        {xTicks.map((t, i) => (
+          <text key={i} x={t.x} y={height - 10} textAnchor={i === 0 ? "start" : i === xTicks.length-1 ? "end" : "middle"} className="fill-slate-400 text-[10px] font-bold">{t.label}</text>
+        ))}
+      </svg>
+      {/* Legenda pod wykresem */}
+      <div className="flex justify-center gap-6 mt-2">
+         {showIncome && <div className="flex items-center gap-2"><div className="w-2 h-2 rounded-full bg-emerald-500"/><span className="text-[9px] font-black uppercase text-slate-500 tracking-widest">Wpływy</span></div>}
+         {showExpense && <div className="flex items-center gap-2"><div className="w-2 h-2 rounded-full bg-rose-500"/><span className="text-[9px] font-black uppercase text-slate-500 tracking-widest">Koszty</span></div>}
+      </div>
+    </div>
+  );
+};
+
+const PlatinumMainBar = ({ current, previous, average, limitValue, periodKey, color = "#6366f1" }) => {
+  const [isExpanded, setIsExpanded] = useState(true);
+  
+  const safeCurrent = Number(current) || 0;
+  const safePrevious = Number(previous) || 0;
+  const safeAverage = Number(average) || 0;
+  const safeLimit = Number(limitValue) || 0;
+  
+  const peakValue = Math.max(safeCurrent, safePrevious, safeAverage, safeLimit);
+  const scaleValue = Math.max(peakValue * 1.15, 100);
+  const currentPct = (safeCurrent / scaleValue) * 100 || 0;
+  const previousPct = (safePrevious / scaleValue) * 100 || 0;
+  const averagePct = (safeAverage / scaleValue) * 100 || 0;
+  const limitPct = (safeLimit / scaleValue) * 100 || 0;
+  
+  const isRising = safePrevious > 0 && safeCurrent > safePrevious + 0.01;
+  const isFalling = safePrevious > 0 && safeCurrent < safePrevious - 0.01;
+  
+  const patternHistoryStripes = `repeating-linear-gradient(45deg, rgba(255,255,255,0.15), rgba(255,255,255,0.15) 12px, transparent 12px, transparent 24px)`;
+  const worseningColor = "#f43f5e";
+  const improvementColor = "#10b981";
+
+  return (
+    <div className="w-full mb-6 bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 rounded-[24px] shadow-[0_8px_30px_rgb(0,0,0,0.04)] dark:shadow-[0_8px_30px_rgb(0,0,0,0.15)] font-sans overflow-hidden">
+      <div className="p-4 flex justify-between items-center bg-slate-50/50 dark:bg-slate-800/20 border-b border-slate-100 dark:border-slate-800 cursor-pointer" onClick={() => setIsExpanded(!isExpanded)}>
+        <SectionTitle title="MONITOR" icon={Activity} />
+        {isExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+      </div>
+      <AnimatePresence initial={false}>
+        {isExpanded && (
+          <motion.div initial={{ height: 0 }} animate={{ height: "auto" }} exit={{ height: 0 }} className="p-5 overflow-hidden">
+            <div className="flex flex-col md:flex-row justify-between items-start md:items-end gap-2 mb-10">
+              <div className="space-y-1"><h2 className="text-4xl font-black tracking-tighter tabular-nums text-slate-900 dark:text-white leading-none"><Counter value={safeCurrent} /><span className="text-lg ml-2 text-slate-400 font-bold uppercase tracking-widest">PLN</span></h2></div>
+              <div className="flex flex-wrap gap-x-8 gap-y-2 justify-end items-end">
+                <div className="text-right">
+                  <span className="text-[8px] font-black text-slate-400 uppercase tracking-widest block mb-1">Poprzednio</span>
+                  <div className="text-sm font-black text-slate-500 tabular-nums">{formatCurrency(safePrevious)}</div>
+                </div>
+
+                {safeCurrent > safeLimit && safeLimit > 0.1 && (
+                  <div className="text-right border-l border-slate-100 dark:border-slate-800 pl-8">
+                    <span className="text-[8px] font-black text-slate-400 uppercase tracking-widest block mb-1">Przekroczenia</span>
+                    <div className="text-sm font-black text-orange-500 tabular-nums flex items-center justify-end gap-1">
+                      <AlertCircle size={14} strokeWidth={3} /> {formatCurrency(safeCurrent - safeLimit)}
+                    </div>
+                  </div>
+                )}
+
+                <div className="text-right border-l border-slate-100 dark:border-slate-800 pl-8">
+                  <span className="text-[8px] font-black text-slate-400 uppercase tracking-widest block mb-1">Zmiana Okresu</span>
+                  <div className={`text-sm font-black flex items-center justify-end gap-1 tabular-nums ${isRising ? 'text-rose-500' : isFalling ? 'text-emerald-500' : 'text-slate-300'}`}>
+                    {isRising ? <TrendingUp size={14}/> : <TrendingDown size={14}/>}
+                    {safePrevious > 0 ? `${isRising ? '+' : '-'}${((Math.abs(safeCurrent - safePrevious) / safePrevious) * 100).toFixed(1)}%` : '0.0%'}
+                  </div>
+                </div>
+              </div>
+            </div>
+            
+            <div className="relative mb-6 mt-10" key={periodKey}>
+              <div className="relative h-11 w-full bg-slate-200/80 dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700 shadow-inner overflow-hidden">
+                 
+                 <motion.div 
+                   initial={{ width: 0 }} 
+                   animate={{ width: safePrevious > 0 ? `${Math.min(currentPct, previousPct)}%` : `${currentPct}%` }} 
+                   transition={{ duration: 0.8, ease: "circOut" }} 
+                   style={{ backgroundColor: color, boxShadow: `inset 0 1px 2px rgba(255,255,255,0.3)` }} 
+                   className="absolute top-0 bottom-0 left-0 z-10 rounded-l-md" 
+                 />
+
+                 {safePrevious > 0 && Math.abs(safeCurrent - safePrevious) > 0.01 && (
+                   isRising ? (
+                     <motion.div 
+                       initial={{ width: 0, left: `${previousPct}%` }} 
+                       animate={{ width: `${currentPct - previousPct}%`, left: `${previousPct}%` }} 
+                       transition={{ duration: 0.6, ease: "circOut", delay: 0.8 }} 
+                       style={{ backgroundColor: worseningColor }} 
+                       className="absolute top-0 bottom-0 z-20" 
+                     />
+                   ) : (
+                     <motion.div 
+                       initial={{ width: 0, left: `${previousPct}%` }} 
+                       animate={{ width: `${previousPct - currentPct}%`, left: `${currentPct}%` }} 
+                       transition={{ duration: 0.6, ease: "circOut", delay: 0.8 }} 
+                       style={{ backgroundColor: improvementColor, opacity: 0.33 }} 
+                       className="absolute top-0 bottom-0 z-20" 
+                     />
+                   )
+                 )}
+
+                 <motion.div 
+                    initial={{ width: 0 }} 
+                    animate={{ width: `${previousPct}%` }} 
+                    transition={{ duration: 0.8, ease: "circOut" }} 
+                    style={{ 
+                      background: safePrevious > 0 ? patternHistoryStripes : 'none',
+                      backgroundSize: '34px 34px'
+                    }} 
+                    className="absolute top-0 bottom-0 left-0 z-30 border-r border-white/20 pointer-events-none" 
+                 />
+
+                 <motion.div initial={{ opacity: 1 }} animate={{ opacity: 0 }} transition={{ duration: 0.8, delay: 0.2 }} className="absolute inset-0 bg-white z-[60] pointer-events-none" style={{ mixBlendMode: 'overlay' }} />
+              </div>
+
+              <div className="absolute inset-0 pointer-events-none overflow-visible">
+                 <motion.div initial={{ left: 0 }} animate={{ left: `${averagePct}%` }} transition={{ duration: 1, ease: "circOut" }} className="absolute top-0 h-11 w-[3px] z-[90]">
+                    <div className="absolute bottom-full mb-1 left-1/2 -translate-x-1/2 bg-slate-400 text-white text-[7px] px-2 py-0.5 rounded font-black whitespace-nowrap uppercase border border-slate-300">ŚREDNIA</div>
+                    <div className="h-full w-full bg-slate-400" />
+                 </motion.div>
+                 
+                 {safeLimit > 0.1 && (
+                   <motion.div initial={{ left: 0 }} animate={{ left: `${limitPct}%` }} transition={{ duration: 1, ease: "circOut" }} className="absolute top-0 h-11 w-[3px] z-[100]">
+                      <div className="h-full w-full bg-orange-500" />
+                      <div className="absolute top-full mt-1 left-1/2 -translate-x-1/2 bg-orange-500 text-white text-[7px] px-2 py-0.5 rounded-full font-black whitespace-nowrap flex items-center gap-1 border border-orange-400 shadow-sm">
+                        <Target size={8} /> LIMIT
+                      </div>
+                   </motion.div>
+                 )}
+
+                 <motion.div initial={{ left: 0 }} animate={{ left: `${currentPct}%` }} transition={{ duration: 0.8, ease: "circOut" }} className="absolute top-0 h-11 w-[6px] -ml-[3px] bg-white z-[110] shadow-[0_0_15px_rgba(255,255,255,1)] border-x border-black/5" />
+              </div>
+
+              <div className="flex justify-between mt-4 px-1 text-[8px] font-black text-slate-400 dark:text-slate-600 uppercase tracking-widest border-t border-slate-100 dark:border-slate-800 pt-2 font-mono">
+                {[0, 20, 40, 60, 80, 100].map(tick => (<div key={tick} className="flex flex-col items-center" style={{ width: '40px' }}><div className="w-px h-1 bg-slate-300 dark:bg-slate-700 mb-1" /><span>{tick}%</span><span className="text-[7px] text-slate-300 mt-0.5 font-sans">{Math.round((tick/100) * scaleValue)}</span></div>))}
+              </div>
+
+              <div className="mt-8 flex flex-wrap justify-center items-center gap-x-8 gap-y-6 w-full px-4">
+                 <div className="flex flex-col items-center text-center min-w-[120px]">
+                   <span className="text-[8px] font-black text-slate-400 uppercase tracking-widest mb-1.5 flex items-center gap-1.5 justify-center"><div className="w-2.5 h-2.5 rounded-sm" style={{backgroundColor: color}}/> AKTUALNIE</span>
+                   <span className="text-[12px] font-black text-slate-900 dark:text-white tabular-nums">{formatCurrency(safeCurrent)}</span>
+                 </div>
+                 
+                 <div className="flex flex-col items-center text-center min-w-[120px]">
+                   <span className="text-[8px] font-black text-slate-400 uppercase tracking-widest mb-1.5 flex items-center gap-1.5 justify-center"><div className="w-2.5 h-2.5 rounded-sm bg-slate-200 dark:bg-slate-700 relative overflow-hidden"><div className="absolute inset-0" style={{background: `repeating-linear-gradient(45deg, transparent, transparent 2px, rgba(0,0,0,0.1) 2px, rgba(0,0,0,0.1) 4px)`}}/></div> POPRZEDNIO</span>
+                   <span className="text-[12px] font-black text-slate-900 dark:text-white tabular-nums">{formatCurrency(safePrevious)}</span>
+                 </div>
+
+                 <div className="flex flex-col items-center text-center min-w-[120px]">
+                   <span className="text-[8px] font-black text-slate-400 uppercase tracking-widest mb-1.5 flex items-center gap-1.5 justify-center"><div className="w-2.5 h-2.5 rounded-sm bg-slate-400"/> ŚREDNIA</span>
+                   <span className="text-[12px] font-black text-slate-900 dark:text-white tabular-nums">{formatCurrency(safeAverage)}</span>
+                 </div>
+
+                 <div className="flex flex-col items-center text-center min-w-[120px]">
+                   <span className="text-[8px] font-black text-slate-400 uppercase tracking-widest mb-1.5 flex items-center gap-1.5 justify-center"><div className="w-2.5 h-2.5 rounded-sm bg-orange-500"/> LIMIT</span>
+                   <span className="text-[12px] font-black text-slate-900 dark:text-white tabular-nums">{formatCurrency(safeLimit)}</span>
+                 </div>
+                 
+                 <div className={`flex flex-col items-center text-center min-w-[120px] transition-all ${isFalling ? 'opacity-100' : 'opacity-10 grayscale'}`}>
+                   <span className="text-[8px] font-black text-emerald-600 uppercase tracking-widest mb-1.5 flex items-center gap-1.5 justify-center"><div className="w-2.5 h-2.5 rounded-sm bg-emerald-500 opacity-33"/> POPRAWA</span>
+                   <span className="text-[12px] font-black text-emerald-600 tabular-nums">{isFalling ? `-${formatCurrency(Math.abs(safeCurrent - safePrevious))}` : '0,00 PLN'}</span>
+                 </div>
+                 
+                 <div className={`flex flex-col items-center text-center min-w-[120px] transition-all ${isRising ? 'opacity-100' : 'opacity-10 grayscale'}`}>
+                   <span className="text-[8px] font-black text-rose-600 uppercase tracking-widest mb-1.5 flex items-center gap-1.5 justify-center"><div className="w-2.5 h-2.5 rounded-sm bg-rose-500"/> POGORSZENIE</span>
+                   <span className="text-[12px] font-black text-rose-600 tabular-nums">{isRising ? `+${formatCurrency(Math.abs(safeCurrent - safePrevious))}` : '0,00 PLN'}</span>
+                 </div>
+              </div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+};
+
+// --- GŁÓWNA APLIKACJA ---
+
+export default function App() {
+  const [user, setUser] = useState(null);
+  const [view, setView] = useState('main'); 
+  const [rawTransactions, setRawTransactions] = useState([]); 
+  
+  const [searchInput, setSearchInput] = useState("");
+  const [searchTerm, setSearchTerm] = useState("");
+  
+  const [sortConfig, setSortConfig] = useState({ key: 'date', direction: 'desc' });
+  const [toasts, setToasts] = useState([]);
+  
+  const [isSummaryExpanded, setIsSummaryExpanded] = useState(true);
+  const [isCategoriesExpanded, setIsCategoriesExpanded] = useState(true);
+  const [isRegisterExpanded, setIsRegisterExpanded] = useState(true);
+  const [isTrendExpanded, setIsTrendExpanded] = useState(true);
+  
+  const [chartMode, setChartMode] = useState('all');
+  
+  const [isAccountsSettingsExpanded, setIsAccountsSettingsExpanded] = useState(false);
+  const [isCardsSettingsExpanded, setIsCardsSettingsExpanded] = useState(false);
+  const [isCategoriesSettingsExpanded, setIsCategoriesSettingsExpanded] = useState(false);
+  const [isIncomeSettingsExpanded, setIsIncomeSettingsExpanded] = useState(false);
+  
+  const [openCatId, setOpenCatId] = useState(null);
+  const [openIncomeId, setOpenIncomeId] = useState(null);
+  
+  const [newRuleForm, setNewRuleForm] = useState(null);
+  const [newRuleKw, setNewRuleKw] = useState("");
+  const [newRuleMin, setNewRuleMin] = useState("");
+  const [newRuleMax, setNewRuleMax] = useState("");
+  
+  const [isMenuOpen, setIsMenuOpen] = useState(false);
+  
+  const [expandedDesc, setExpandedDesc] = useState(null); 
+  const fileInputRef = useRef(null);
+  const [dateRangeType, setDateRangeType] = useState("month"); 
+  const [selectedPeriod, setSelectedPeriod] = useState(""); 
+
+  const [settings, setSettings] = useState({
+    categories: {
+      "Jedzenie": { icon: "🛒", color: "#fb7185", limit: 2000, rules: [{ kw: "LIDL", min: -5000, max: 0 }] },
+      "Rachunki": { icon: "⚡", color: "#fbbf24", limit: 1000, rules: [{ kw: "TAURON", min: -5000, max: 0 }] }
+    },
+    incomeSources: {
+      "Wynagrodzenie": { icon: "💰", color: "#34d399", rules: [{ kw: "WYNAGRODZENIE" }] },
+      "Limango": { icon: "🛍️", color: "#f472b6", rules: [{ kw: "LIMANGO" }] },
+      "AR Digital": { icon: "💻", color: "#60a5fa", rules: [{ kw: "AR DIGITAL" }] }
+    },
+    cards: { "1479": { name: "Kamil", color: "#dbeafe" }, "9084": { name: "Paulina", color: "#fce7f3" } },
+    accountNames: { "1": { name: "Prywatne", color: "#eff6ff", icon: "👤" }, "2": { name: "Firmowe", color: "#f0fdf4", icon: "🏢" } }
+  });
+
+  const addToast = (message, type = 'success') => {
+    const id = Date.now();
+    setToasts(prev => [...prev || [], { id, message, type }]);
+    setTimeout(() => setToasts(prev => (prev || []).filter(t => t.id !== id)), 3000);
+  };
+
+  useEffect(() => {
+    const initAuth = async () => {
+      if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+        await signInWithCustomToken(auth, __initial_auth_token);
+      } else { await signInAnonymously(auth); }
+    };
+    initAuth();
+    return onAuthStateChanged(auth, setUser);
+  }, []);
+
+  useEffect(() => {
+    if (!user) return;
+    const unsub = onSnapshot(doc(db, 'artifacts', appId, 'users', user.uid, 'settings', 'config'), (snap) => {
+      if (snap.exists()) {
+        const data = snap.data();
+        if(!data.incomeSources) {
+          data.incomeSources = {
+            "Wynagrodzenie": { icon: "💰", color: "#34d399", rules: [{ kw: "WYNAGRODZENIE" }] },
+            "Limango": { icon: "🛍️", color: "#f472b6", rules: [{ kw: "LIMANGO" }] },
+            "AR Digital": { icon: "💻", color: "#60a5fa", rules: [{ kw: "AR DIGITAL" }] }
+          };
+        }
+        setSettings(data);
+      }
+    });
+    return () => unsub();
+  }, [user]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setSearchTerm(searchInput);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchInput]);
+
+  const handleSave = async () => {
+    if (!user) return;
+    try {
+      await setDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'settings', 'config'), settings);
+      addToast("Synchronizacja ukończona", "success");
+    } catch (e) { addToast("Błąd zapisu", "error"); }
+  };
+
+  const exportSettingsLocal = () => {
+    const now = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    const ts = `${now.getFullYear()}${pad(now.getMonth()+1)}${pad(now.getDate())}${pad(now.getHours())}${pad(now.getMinutes())}`;
+    const filename = `FinFlow_${ts}.json`;
+    const blob = new Blob([JSON.stringify(settings, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = filename; a.click();
+    addToast("Ustawienia wyeksportowane", "success");
+  };
+
+  const importSettingsLocal = (e) => {
+    const file = e.target.files[0];
+    if (file) {
+      const reader = new FileReader();
+      reader.onload = (event) => {
+        try {
+          const imported = JSON.parse(event.target.result);
+          if(!imported.incomeSources) {
+            imported.incomeSources = { "Inne": { icon: "📥", color: "#34d399", rules: [{ kw: "WPŁYWY" }] } };
+          }
+          setSettings(imported);
+          addToast("Wczytano ustawienia", "success");
+        } catch (e) { addToast("Błąd pliku", "error"); }
+      };
+      reader.readAsText(file);
+    }
+  };
+
+  // v101: Przymusowy odczyt jako UTF-8 dla banków pokroju PKO SA
+  const handleFileUpload = (e) => {
+    const file = e.target.files[0];
+    if (file) {
+      const reader = new FileReader();
+      reader.onload = (event) => {
+        const lines = event.target.result.split('\n');
+        let currentAccountIdx = 0;
+        const allParsedRows = [];
+        lines.forEach((line, idx) => {
+          const cells = line.split('","').map(v => v.replace(/"/g, '').trim());
+          if (cells.length < 5) return;
+          if (cells[0].toLowerCase().includes("data operacji") || cells[0].toLowerCase().includes("data waluty")) { currentAccountIdx++; return; }
+          if (currentAccountIdx === 0) currentAccountIdx = 1;
+          if (/^\d{4}-\d{2}-\d{2}$/.test(cells[0])) { allParsedRows.push({ cells, accountIdx: currentAccountIdx, rawIdx: idx }); }
+        });
+        setRawTransactions(allParsedRows);
+        addToast(`Wczytano ${allParsedRows.length} operacji`, "success");
+      };
+      // Usunięto 'windows-1250' co sprawia, że plik czytany jest jako standardowe UTF-8
+      reader.readAsText(file, 'UTF-8');
+    }
+  };
+  
+  // v101: Funkcja kopiowania do schowka z użyciem elementu textarea (odporność na iFrame)
+  const copyToClipboard = (text) => {
+    const textArea = document.createElement("textarea");
+    textArea.value = text;
+    document.body.appendChild(textArea);
+    textArea.select();
+    try {
+      document.execCommand('copy');
+      addToast("Skopiowano do schowka", "success");
+    } catch (err) {
+      addToast("Błąd kopiowania", "error");
+    }
+    document.body.removeChild(textArea);
+  };
+  
+  const handleAddRule = (catName, isIncome = false) => {
+    if (!newRuleKw.trim()) return;
+    if (isIncome) {
+      const n = {...settings.incomeSources};
+      if(!n[catName].rules) n[catName].rules = [];
+      n[catName].rules.push({kw: newRuleKw.trim().toUpperCase()});
+      setSettings({...settings, incomeSources: n});
+    } else {
+      const n = {...settings.categories};
+      if(!n[catName].rules) n[catName].rules = [];
+      
+      let minVal = parseFloat(newRuleMin);
+      let maxVal = parseFloat(newRuleMax);
+      if (isNaN(minVal)) minVal = -1000000;
+      if (isNaN(maxVal)) maxVal = 1000000;
+
+      n[catName].rules.push({kw: newRuleKw.trim().toUpperCase(), min: minVal, max: maxVal});
+      setSettings({...settings, categories: n});
+    }
+    setNewRuleKw("");
+    setNewRuleMin("");
+    setNewRuleMax("");
+    setNewRuleForm(null);
+  };
+
+  const processedData = useMemo(() => {
+    const mapped = rawTransactions.map(row => {
+      const amount = parseFloat(row.cells[3]?.replace(',', '.')) || 0;
+      const fullText = (row.cells.join(" ") || "").toUpperCase();
+      let category = "Inne", icon = "📦", catColor = "#f1f5f9";
+      
+      Object.entries(settings.categories).forEach(([name, data]) => {
+        data.rules?.forEach(rule => {
+          if (rule.kw && testKeyword(rule.kw, fullText) && amount >= rule.min && amount <= rule.max) { 
+            category = name; icon = data.icon; catColor = data.color || "#f1f5f9"; 
+          }
+        });
+      });
+      
+      const accConfig = settings.accountNames?.[row.accountIdx.toString()] || { name: `Rachunek ${row.accountIdx}`, color: "#f1f5f9", icon: "💳" };
+      let owner = "Inna", ownerColor = "#f1f5f9";
+      Object.entries(settings.cards || {}).forEach(([id, data]) => { if (fullText.includes(id)) { owner = data.name; ownerColor = data.color; } });
+      
+      const stableId = `${row.cells[0]}-${amount}-${row.accountIdx}-${row.rawIdx}`;
+      
+      return { 
+        date: row.cells[0], 
+        amount, 
+        description: fullText, 
+        category, 
+        icon, 
+        catColor, 
+        accountName: accConfig.name, 
+        accountIcon: accConfig.icon, 
+        accountColor: accConfig.color, 
+        owner, 
+        ownerColor, 
+        id: stableId 
+      };
+    });
+    
+    const getQuarter = (m) => Math.ceil(m / 3);
+    const getHalf = (m) => m <= 6 ? 1 : 2;
+
+    const months = [...new Set(mapped.map(t => t.date.substring(0, 7)))].sort().reverse();
+    const years = [...new Set(mapped.map(t => t.date.substring(0, 4)))].sort().reverse();
+    const quarters = [...new Set(mapped.map(t => {
+      const m = parseInt(t.date.substring(5, 7), 10);
+      return `${t.date.substring(0, 4)}-Q${getQuarter(m)}`;
+    }))].sort().reverse();
+    
+    const halves = [...new Set(mapped.map(t => {
+      const m = parseInt(t.date.substring(5, 7), 10);
+      return `${t.date.substring(0, 4)}-H${getHalf(m)}`;
+    }))].sort().reverse();
+    
+    const weeks = [...new Set(mapped.map(t => {
+      const d = new Date(t.date);
+      return `${d.getFullYear()}-W${String(getISOWeek(d)).padStart(2, '0')}`;
+    }))].sort().reverse();
+
+    const getFilterFn = (type, period) => {
+      if (!period) return () => true;
+      if (type === "month") return t => t.date.startsWith(period);
+      if (type === "year") return t => t.date.startsWith(period);
+      if (type === "quarter") {
+        const parts = period.split("-Q");
+        const qMap = { "1":["01","02","03"],"2":["04","05","06"],"3":["07","08","09"],"4":["10","11","12"]};
+        return t => t.date.startsWith(parts[0]) && qMap[parts[1]]?.includes(t.date.substring(5, 7));
+      }
+      if (type === "half") {
+        const parts = period.split("-H");
+        const hMap = { "1":["01","02","03","04","05","06"],"2":["07","08","09","10","11","12"]};
+        return t => t.date.startsWith(parts[0]) && hMap[parts[1]]?.includes(t.date.substring(5, 7));
+      }
+      if (type === "week") {
+        return t => {
+          const d = new Date(t.date);
+          const weekStr = `${d.getFullYear()}-W${String(getISOWeek(d)).padStart(2, '0')}`;
+          return weekStr === period;
+        };
+      }
+      return () => true;
+    };
+    return { mapped, months, years, quarters, halves, weeks, totalHistoryMonths: months.length || 1, getFilterFn };
+  }, [rawTransactions, settings]);
+
+  const stats = useMemo(() => {
+    const { mapped, totalHistoryMonths, getFilterFn } = processedData;
+    const currentFilter = getFilterFn(dateRangeType, selectedPeriod);
+    const dateFiltered = mapped.filter(currentFilter);
+    const searchStr = (searchTerm || "").toUpperCase();
+    const filtered = dateFiltered.filter(t => (t.description || "").includes(searchStr) || (t.category || "").toUpperCase().includes(searchStr));
+
+    const currentExp = Math.abs(filtered.filter(t => t.amount < 0).reduce((a, b) => a + b.amount, 0));
+    const prevPeriodStr = calculatePrevPeriod(dateRangeType, selectedPeriod);
+    
+    const prevFilter = prevPeriodStr ? getFilterFn(dateRangeType, prevPeriodStr) : () => false;
+    const prevDateFiltered = mapped.filter(prevFilter).filter(t => (t.description || "").includes(searchStr) || (t.category || "").toUpperCase().includes(searchStr));
+    const prevExp = Math.abs(prevDateFiltered.filter(t => t.amount < 0).reduce((a, b) => a + b.amount, 0));
+
+    let multiplier = 1;
+    if (dateRangeType === "week") multiplier = 0.23; 
+    else if (dateRangeType === "quarter") multiplier = 3; 
+    else if (dateRangeType === "half") multiplier = 6; 
+    else if (dateRangeType === "year") multiplier = 12;
+    else if (dateRangeType === "all") multiplier = totalHistoryMonths;
+
+    const historyMatches = mapped.filter(t => t.amount < 0 && ((t.description || "").includes(searchStr) || (t.category || "").toUpperCase().includes(searchStr)));
+    const scaledHistoryAvg = (Math.abs(historyMatches.reduce((a,b) => a+b.amount, 0)) / totalHistoryMonths) * multiplier;
+
+    const charts = Object.entries(filtered.filter(t => t.amount < 0).reduce((acc, t) => { acc[t.category] = (acc[t.category] || 0) + Math.abs(t.amount); return acc; }, {})).map(([name, value]) => ({ 
+      name, 
+      value, 
+      color: settings.categories[name]?.color || "#e11d48", 
+      limit: (parseFloat(settings.categories[name]?.limit) || 0) * multiplier 
+    })).sort((a,b) => b.value - a.value);
+
+    const trendMap = {};
+    filtered.forEach(t => {
+      if (!trendMap[t.date]) trendMap[t.date] = { expense: 0, income: 0, date: t.date };
+      if (t.amount < 0) trendMap[t.date].expense += Math.abs(t.amount);
+      else trendMap[t.date].income += t.amount;
+    });
+    const trendData = Object.values(trendMap);
+
+    const currentInc = filtered.filter(t => t.amount > 0).reduce((a, b) => a + b.amount, 0);
+    const incomesByCategory = {};
+    Object.keys(settings.incomeSources || {}).forEach(k => incomesByCategory[k] = 0);
+    let otherIncomes = 0;
+
+    filtered.filter(t => t.amount > 0).forEach(t => {
+        let matched = false;
+        for (const [sourceName, sourceData] of Object.entries(settings.incomeSources || {})) {
+            if (sourceData.rules?.some(r => testKeyword(r.kw, t.description))) {
+                incomesByCategory[sourceName] += t.amount;
+                matched = true;
+                break;
+            }
+        }
+        if (!matched) otherIncomes += t.amount;
+    });
+
+    const categoryMatch = Object.keys(settings.categories).find(cat => cat.toUpperCase() === searchStr.trim());
+    const totalLimit = (searchStr.length > 0 ? (settings.categories[categoryMatch]?.limit || 0) : Object.values(settings.categories).reduce((acc, c) => acc + (parseFloat(c.limit) || 0), 0)) * multiplier;
+
+    return { filtered, currentExp, prevExp, currentInc, incomesByCategory, otherIncomes, totalLimit, scaledHistoryAvg, charts, trendData };
+  }, [processedData, settings, searchTerm, dateRangeType, selectedPeriod]);
+
+  const finalTable = useMemo(() => {
+    let data = [...stats.filtered];
+    if (sortConfig.key) {
+      data.sort((a,b) => {
+        const valA = a[sortConfig.key] ?? "";
+        const valB = b[sortConfig.key] ?? "";
+        if (typeof valA === 'number' && typeof valB === 'number') return (valA - valB) * (sortConfig.direction === 'asc' ? 1 : -1);
+        return valA.toString().localeCompare(valB.toString()) * (sortConfig.direction === 'asc' ? 1 : -1);
+      });
+    }
+    return data;
+  }, [stats.filtered, sortConfig]);
+
+  const requestSort = (key) => {
+    let direction = 'asc';
+    if (sortConfig.key === key && sortConfig.direction === 'asc') direction = 'desc';
+    setSortConfig({ key, direction });
+  };
+
+  const navigatePeriod = (dir) => {
+    let list = [];
+    if (dateRangeType === "week") list = processedData.weeks;
+    else if (dateRangeType === "month") list = processedData.months;
+    else if (dateRangeType === "quarter") list = processedData.quarters;
+    else if (dateRangeType === "half") list = processedData.halves;
+    else if (dateRangeType === "year") list = processedData.years;
+    if (list.length === 0) return;
+    const idx = list.indexOf(selectedPeriod);
+    if (dir === 'next' && idx > 0) setSelectedPeriod(list[idx - 1]);
+    if (dir === 'prev' && idx < list.length - 1) setSelectedPeriod(list[idx + 1]);
+  };
+
+  useEffect(() => {
+    let list = [];
+    if (dateRangeType === "week") list = processedData.weeks;
+    else if (dateRangeType === "month") list = processedData.months;
+    else if (dateRangeType === "quarter") list = processedData.quarters;
+    else if (dateRangeType === "half") list = processedData.halves;
+    else if (dateRangeType === "year") list = processedData.years;
+    if (list.length > 0 && (!selectedPeriod || !list.includes(selectedPeriod))) setSelectedPeriod(list[0]);
+  }, [dateRangeType, processedData]);
+
+  const sortedCategories = useMemo(() => {
+    return Object.entries(settings.categories).sort((a, b) => a[0].localeCompare(b[0]));
+  }, [settings.categories]);
+
+  const sortedIncomeSources = useMemo(() => {
+    return Object.entries(settings.incomeSources || {}).sort((a, b) => a[0].localeCompare(b[0]));
+  }, [settings.incomeSources]);
+
+  const incomeBoxes = useMemo(() => {
+    const boxes = [
+      { label: "Przychody Okresu", val: stats.currentInc, color: "border-slate-100 dark:border-slate-800", icon: "💎", isBalance: false }
+    ];
+    Object.entries(stats.incomesByCategory).forEach(([name, val]) => {
+      boxes.push({ label: name, val: val, icon: settings.incomeSources[name]?.icon || "📥", isBalance: false });
+    });
+    boxes.push({ label: "Inne Wpływy", val: stats.otherIncomes, icon: "💡", isBalance: false });
+    
+    const balanceVal = stats.currentInc - stats.currentExp;
+    boxes.push({ 
+      label: "Bilans", 
+      val: balanceVal, 
+      valColor: balanceVal >= 0 ? "text-emerald-700 dark:text-emerald-400" : "text-rose-700 dark:text-rose-400", 
+      icon: "⚖️", 
+      isBalance: true 
+    });
+    return boxes;
+  }, [stats.currentInc, stats.incomesByCategory, stats.otherIncomes, stats.currentExp, settings.incomeSources]);
+
+  return (
+    <div className="min-h-screen bg-slate-50 dark:bg-[#06080b] text-slate-900 dark:text-slate-100 font-sans antialiased flex flex-col selection:bg-emerald-500 selection:text-white">
+      <AnimatePresence>{toasts?.map(t => (<Toast key={t.id} message={t.message} type={t.type} onClose={() => setToasts(prev => prev.filter(x => x.id !== t.id))} />))}</AnimatePresence>
+
+      <nav className="fixed bottom-8 left-1/2 -translate-x-1/2 flex items-center gap-2 px-5 py-3 bg-white/90 dark:bg-slate-900/90 backdrop-blur-2xl border border-slate-200 dark:border-slate-800 rounded-full z-[400] shadow-[0_20px_40px_-10px_rgba(0,0,0,0.15)] dark:shadow-[0_20px_40px_-10px_rgba(0,0,0,0.5)]">
+        <div className="flex gap-1.5">
+          <button onClick={() => setView('main')} className={`p-3 rounded-full transition-all duration-300 ${view === 'main' ? 'bg-emerald-600 text-white shadow-[0_4px_20px_-4px_rgba(16,185,129,0.5)]' : 'text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800'}`}><PieChart size={20} /></button>
+          <button onClick={() => setView('transactions')} className={`p-3 rounded-full transition-all duration-300 ${view === 'transactions' ? 'bg-emerald-600 text-white shadow-[0_4px_20px_-4px_rgba(16,185,129,0.5)]' : 'text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800'}`}><Wallet size={20} /></button>
+          <button onClick={() => setView('settings')} className={`p-3 rounded-full transition-all duration-300 ${view === 'settings' ? 'bg-emerald-600 text-white shadow-[0_4px_20px_-4px_rgba(16,185,129,0.5)]' : 'text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800'}`}><Settings size={20} /></button>
+        </div>
+        <div className="w-px h-6 bg-slate-200 dark:bg-slate-700 mx-2" />
+        <div className="relative">
+          <button onClick={() => setIsMenuOpen(!isMenuOpen)} className={`p-3 rounded-full transition-all duration-300 ${isMenuOpen ? 'bg-slate-900 dark:bg-slate-700 text-white' : 'text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800'}`}><MoreHorizontal size={20} /></button>
+          <AnimatePresence>
+            {isMenuOpen && (
+              <motion.div initial={{ opacity: 0, y: 15, scale: 0.95 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 15, scale: 0.95 }} transition={{duration: 0.2}} className="absolute bottom-[calc(100%+20px)] right-0 flex flex-col gap-1 p-2 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl min-w-[200px]">
+                <button onClick={() => { handleSave(); setIsMenuOpen(false); }} className="flex items-center gap-3 p-3 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-300 transition-colors"><Save size={16} className="text-emerald-500"/> Zapisz w Chmurze</button>
+                <div className="h-px w-full bg-slate-100 dark:bg-slate-800 my-1" />
+                <button onClick={() => { exportSettingsLocal(); setIsMenuOpen(false); }} className="flex items-center gap-3 p-3 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-300 transition-colors"><FileJson size={16} className="text-amber-500"/> Eksport Ustawień</button>
+                <button onClick={() => { fileInputRef.current?.click(); setIsMenuOpen(false); }} className="flex items-center gap-3 p-3 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-300 transition-colors"><FolderOpen size={16} className="text-amber-500"/> Import Ustawień</button>
+                <div className="h-px w-full bg-slate-100 dark:bg-slate-800 my-1" />
+                <label className="flex items-center gap-3 p-3 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-300 cursor-pointer transition-colors"><Upload size={16} className="text-blue-500"/> Importuj CSV<input type="file" onChange={(e)=>{handleFileUpload(e); setIsMenuOpen(false);}} className="hidden" accept=".csv" /></label>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+      </nav>
+
+      <main className="flex-1 overflow-y-auto max-w-6xl mx-auto w-full p-6 md:p-10 pb-48">
+        <header className="flex flex-col gap-6 mb-10">
+          <div className="flex flex-wrap items-center justify-between gap-6">
+            <div><h1 className="text-3xl font-black tracking-tighter uppercase italic text-slate-900 dark:text-white leading-none">FinFlow</h1><p className="text-slate-400 text-[9px] font-black uppercase tracking-[0.4em] mt-1">version: 101</p></div>
+            <div className="flex-1 max-w-md relative group">
+              <Search size={16} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-emerald-500 transition-colors" />
+              <input type="text" value={searchInput} onChange={e => setSearchInput(e.target.value)} placeholder="Szukaj frazy..." className="w-full pl-12 pr-10 py-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/10 text-xs font-bold transition-all shadow-[0_8px_30px_rgb(0,0,0,0.04)]" />
+              {searchInput && <button onClick={() => {setSearchInput(""); setSearchTerm("");}} className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-300 hover:text-rose-500 bg-slate-50 hover:bg-rose-50 rounded-full p-1 transition-all"><X size={14}/></button>}
+            </div>
+            
+            <div className="flex items-center gap-2 p-1.5 bg-white dark:bg-slate-900 rounded-2xl border border-slate-100 dark:border-slate-800 shadow-[0_8px_30px_rgb(0,0,0,0.04)]">
+              <div className="hidden md:flex gap-1">
+                {['week', 'month', 'quarter', 'half', 'year', 'all'].map(t => (
+                  <button key={t} onClick={() => setDateRangeType(t)} className={`px-4 py-2 rounded-xl text-[9px] font-black uppercase tracking-widest transition-all ${dateRangeType === t ? 'bg-slate-900 text-white shadow-md' : 'text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800'}`}>
+                    {t === 'week' ? 'Tydzień' : t === 'month' ? 'Miesiąc' : t === 'quarter' ? 'Kwartał' : t === 'half' ? 'Półrocze' : t === 'year' ? 'Rok' : 'Wszystko'}
+                  </button>
+                ))}
+              </div>
+              
+              <div className="w-px h-6 bg-slate-200 mx-2 hidden md:block" />
+              
+              <div className="flex items-center gap-1 bg-slate-50/50 dark:bg-slate-800/30 rounded-xl px-2 py-1">
+                <button onClick={() => navigatePeriod('prev')} className="p-2 text-slate-400 hover:text-emerald-500 transition-all"><ChevronLeft size={16}/></button>
+                <div className="min-w-[100px] text-center">
+                  <select value={selectedPeriod} onChange={e => setSelectedPeriod(e.target.value)} className="bg-transparent text-[9px] font-black uppercase outline-none cursor-pointer appearance-none text-center w-full text-slate-900 dark:text-slate-200">
+                    {dateRangeType === "week" && processedData.weeks?.map(w => <option key={w} value={w}>{w}</option>)}
+                    {dateRangeType === "month" && processedData.months?.map(m => <option key={m} value={m}>{m}</option>)}
+                    {dateRangeType === "quarter" && processedData.quarters?.map(q => <option key={q} value={q}>{q}</option>)}
+                    {dateRangeType === "half" && processedData.halves?.map(h => <option key={h} value={h}>{h}</option>)}
+                    {dateRangeType === "year" && processedData.years?.map(y => <option key={y} value={y}>{y}</option>)}
+                  </select>
+                </div>
+                <button onClick={() => navigatePeriod('next')} className="p-2 text-slate-400 hover:text-emerald-500 transition-all"><ChevronRight size={16}/></button>
+              </div>
+            </div>
+          </div>
+        </header>
+
+        {rawTransactions.length === 0 ? (
+          <div className="mt-12 text-center"><Card className="p-16 border-dashed border-2 border-slate-200 bg-slate-50/50 dark:bg-slate-900/50 dark:border-slate-800 shadow-none">
+            <div className="w-24 h-24 bg-white dark:bg-slate-800 rounded-[2rem] shadow-xl flex items-center justify-center mx-auto mb-8 text-emerald-500"><FileSpreadsheet size={48} strokeWidth={1.5} /></div>
+            <h2 className="text-3xl font-black uppercase tracking-tighter mb-4 text-slate-900 dark:text-white">Witaj w FinFlow</h2>
+            <p className="text-slate-500 text-sm mb-10 leading-relaxed max-w-md mx-auto">Aplikacja czeka na dane transakcyjne z banku. Kliknij ikonę u dołu ekranu, aby wczytać wyciąg w formacie CSV.</p>
+          </Card></div>
+        ) : stats.filtered.length === 0 && searchInput ? (
+          <div className="mt-12 max-w-2xl mx-auto text-center"><Card className="p-16 border-dashed border-2 border-slate-200 bg-slate-50/50 shadow-none">
+            <div className="w-24 h-24 bg-white rounded-[2rem] shadow-xl flex items-center justify-center mx-auto mb-6 text-slate-300"><Search size={40} strokeWidth={1.5} /></div>
+            <h2 className="text-2xl font-black uppercase tracking-tighter mb-2 text-slate-900">Brak Wyników</h2>
+            <p className="text-slate-500 text-sm font-medium leading-relaxed">Nie znaleziono transakcji dla frazy: <span className="font-black text-rose-500 px-2 py-1 bg-rose-50 rounded-lg">"{searchInput}"</span> w tym okresie.</p>
+          </Card></div>
+        ) : (
+          <div className="space-y-8">
+            {(view === 'main' || view === 'transactions') && (
+              <PlatinumMainBar 
+                key={`${selectedPeriod}-${dateRangeType}-${searchTerm}`} 
+                current={stats.currentExp} 
+                previous={stats.prevExp} 
+                average={stats.scaledHistoryAvg} 
+                limitValue={stats.totalLimit} 
+                periodKey={`${selectedPeriod}-${dateRangeType}-${searchTerm}`}
+                color="#6366f1" 
+              />
+            )}
+            
+            {view === 'main' && (
+              <motion.div key="main" initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-8">
+                <Card>
+                  <div className="p-5 flex justify-between items-center bg-slate-50/50 dark:bg-slate-800/20 border-b border-slate-100 dark:border-slate-800 cursor-pointer group" onClick={() => setIsSummaryExpanded(!isSummaryExpanded)}>
+                    <SectionTitle title="BILANS" icon={Activity} />
+                    <div className="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center group-hover:bg-slate-200 transition-colors text-slate-500">{isSummaryExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}</div>
+                  </div>
+                  <AnimatePresence initial={false}>
+                    {isSummaryExpanded && (
+                      <motion.div initial={{ height: 0 }} animate={{ height: "auto" }} exit={{ height: 0 }} className="overflow-hidden">
+                        <div className="p-6 flex flex-wrap gap-4">
+                          {incomeBoxes.map((s, idx) => (
+                            <div key={idx} className={`p-6 rounded-[20px] flex flex-col justify-between flex-1 min-w-[200px] transition-all ${s.isBalance ? (s.val >= 0 ? 'bg-emerald-50/70 border border-emerald-200 dark:bg-emerald-900/20 dark:border-emerald-800/50' : 'bg-rose-50/70 border border-rose-200 dark:bg-rose-900/20 dark:border-rose-800/50') : 'bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 shadow-[0_4px_20px_-4px_rgba(0,0,0,0.03)]'}`}>
+                              <div>
+                                <span className="text-[9px] text-slate-500 font-black uppercase tracking-widest block mb-2 flex items-center gap-2">{s.icon} {s.label}</span>
+                                <div className={`text-2xl font-black tabular-nums tracking-tighter ${s.valColor || "text-slate-900 dark:text-white"}`}>{formatCurrency(s.val)}</div>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </Card>
+
+                <Card>
+                  <div className="p-5 flex justify-between items-center bg-slate-50/50 dark:bg-slate-800/20 border-b border-slate-100 dark:border-slate-800 cursor-pointer group" onClick={() => setIsTrendExpanded(!isTrendExpanded)}>
+                    <SectionTitle title="DYNAMIKA" icon={ChartIcon} />
+                    <div className="flex items-center gap-4">
+                      <select value={chartMode} onChange={e => setChartMode(e.target.value)} onClick={e => e.stopPropagation()} className="bg-white dark:bg-slate-800 text-[9px] font-black uppercase text-slate-500 rounded-lg px-3 py-1.5 outline-none border border-slate-200 dark:border-slate-700 shadow-sm cursor-pointer hover:border-emerald-400 transition-all">
+                        <option value="all">Wpływy + Koszty</option>
+                        <option value="income">Tylko Wpływy</option>
+                        <option value="expense">Tylko Koszty</option>
+                      </select>
+                      <div className="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center group-hover:bg-slate-200 transition-colors text-slate-500">{isTrendExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}</div>
+                    </div>
+                  </div>
+                  <AnimatePresence initial={false}>
+                    {isTrendExpanded && (
+                      <motion.div initial={{ height: 0 }} animate={{ height: "auto" }} exit={{ height: 0 }} className="overflow-hidden">
+                        <div className="p-6">
+                          <TimeSeriesChart data={stats.trendData} mode={chartMode} />
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </Card>
+
+                <Card>
+                  <div className="p-5 flex justify-between items-center bg-slate-50/50 dark:bg-slate-800/20 border-b border-slate-100 dark:border-slate-800 cursor-pointer group" onClick={() => setIsCategoriesExpanded(!isCategoriesExpanded)}>
+                    <SectionTitle title="LIMITY" icon={Tag} />
+                    <div className="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center group-hover:bg-slate-200 transition-colors text-slate-500">{isCategoriesExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}</div>
+                  </div>
+                  <AnimatePresence initial={false}>
+                    {isCategoriesExpanded && (
+                      <motion.div initial={{ height: 0 }} animate={{ height: "auto" }} exit={{ height: 0 }} className="overflow-hidden">
+                        <div className="p-6 space-y-4">
+                          {stats.charts && stats.charts.length > 0 ? stats.charts.map((cat) => (
+                            <CategoryProgressBar key={cat.name} progress={(cat.value / (cat.limit || stats.currentExp || 1)) * 100} color={cat.color} label={cat.name} value={formatCurrency(cat.value)} limit={cat.limit} onClick={() => { setSearchInput(cat.name); }} />
+                          )) : (
+                            <div className="text-center py-10 text-slate-400 uppercase text-[9px] font-black tracking-widest">Brak wydatków w wybranym okresie dla Twojej frazy</div>
+                          )}
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </Card>
+              </motion.div>
+            )}
+
+            {view === 'transactions' && (
+              <motion.div key="transactions" initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-6">
+                <Card>
+                  <div className="p-5 flex justify-between items-center bg-slate-50/50 dark:bg-slate-800/20 border-b border-slate-100 dark:border-slate-800 cursor-pointer group" onClick={() => setIsRegisterExpanded(!isRegisterExpanded)}>
+                    <SectionTitle title="OPERACJE" icon={Wallet} />
+                    <div className="flex items-center gap-4">
+                      <span className="px-3 py-1 bg-slate-100 dark:bg-slate-800 rounded-lg text-[9px] font-black text-slate-500 uppercase tracking-widest">{finalTable.length} Rekordów</span>
+                      <div className="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center group-hover:bg-slate-200 transition-colors text-slate-500">{isRegisterExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}</div>
+                    </div>
+                  </div>
+                  
+                  <AnimatePresence initial={false}>
+                    {isRegisterExpanded && (
+                      <motion.div initial={{ height: 0 }} animate={{ height: "auto" }} exit={{ height: 0 }} className="overflow-hidden">
+                        <div className="hidden lg:grid grid-cols-12 gap-4 px-6 py-4 bg-slate-50/30 dark:bg-slate-800/30 text-[9px] font-black uppercase text-slate-400 tracking-widest border-b border-slate-100 dark:border-slate-800">
+                           <div className="col-span-2 cursor-pointer hover:text-emerald-500 transition-colors" onClick={() => requestSort('date')}>Data <ArrowUpDown size={10} className="inline ml-1 opacity-50"/></div>
+                           <div className="col-span-2 text-right cursor-pointer hover:text-emerald-500 transition-colors" onClick={() => requestSort('amount')}>Kwota <ArrowUpDown size={10} className="inline ml-1 opacity-50"/></div>
+                           <div className="col-span-2 cursor-pointer hover:text-emerald-500 transition-colors" onClick={() => requestSort('category')}>Kategoria <ArrowUpDown size={10} className="inline ml-1 opacity-50"/></div>
+                           <div className="col-span-2 cursor-pointer hover:text-emerald-500 transition-colors" onClick={() => requestSort('accountName')}>Rachunek/Osoba</div>
+                           <div className="col-span-4 cursor-pointer hover:text-emerald-500 transition-colors" onClick={() => requestSort('description')}>Opis <ArrowUpDown size={10} className="inline ml-1 opacity-50"/></div>
+                        </div>
+                        
+                        <div className="divide-y divide-slate-100 dark:divide-slate-800 p-2 lg:p-0 max-h-[800px] overflow-y-auto custom-scrollbar">
+                          {finalTable.map(t => (
+                            <div key={t.id} className="flex flex-col lg:grid lg:grid-cols-12 gap-y-3 lg:gap-x-4 p-4 lg:px-6 lg:py-4 hover:bg-slate-50 dark:hover:bg-slate-800/30 transition-colors cursor-pointer rounded-2xl lg:rounded-none bg-white lg:bg-transparent border border-slate-100 lg:border-0 mb-3 lg:mb-0 shadow-sm lg:shadow-none" onClick={() => setExpandedDesc(expandedDesc === t.id ? null : t.id)}>
+                              
+                              <div className="flex justify-between items-center lg:hidden border-b border-slate-100 pb-3 mb-1">
+                                 <div className="flex items-center gap-2"><span style={{ backgroundColor: t.catColor }} className="px-3 py-1.5 rounded-lg text-[9px] font-black uppercase border border-black/5 text-slate-800 shadow-sm">{t.icon} {t.category}</span></div>
+                                 <span className="font-mono text-[10px] font-bold text-slate-400 bg-slate-50 px-2 py-1 rounded-md">{t.date}</span>
+                              </div>
+                              
+                              <div className="hidden lg:flex col-span-2 items-center font-mono text-[11px] font-bold text-slate-500">{t.date}</div>
+                              
+                              <div className={`text-3xl lg:text-sm font-black tabular-nums lg:col-span-2 lg:text-right flex items-center lg:justify-end tracking-tighter ${t.amount > 0 ? 'text-emerald-600' : 'text-rose-600'}`}>{t.amount > 0 ? '+' : ''}{formatCurrency(t.amount)}</div>
+                              
+                              <div className="hidden lg:flex col-span-2 items-center"><span style={{ backgroundColor: t.catColor }} className="px-3 py-1 rounded-full text-[9px] font-black uppercase border border-black/5 text-slate-700">{t.icon} {t.category}</span></div>
+
+                              <div className="flex flex-wrap lg:flex-nowrap items-center gap-2 lg:col-span-2">
+                                 <span style={{ backgroundColor: t.accountColor }} className="px-2.5 py-1 rounded-lg text-[9px] font-black uppercase border border-black/5 text-slate-600 flex items-center gap-1.5"><Wallet size={10}/> {t.accountName}</span>
+                                 <span style={{ backgroundColor: t.ownerColor }} className="px-2.5 py-1 rounded-lg text-[9px] font-black uppercase border border-black/5 text-slate-700">{t.owner}</span>
+                              </div>
+
+                              <div className="text-slate-500 text-xs font-medium lg:col-span-4 flex items-center gap-2">
+                                 <span className="truncate flex-1 leading-relaxed">{t.description}</span>
+                                 <div className="text-slate-300 flex-shrink-0">{expandedDesc === t.id ? <ChevronDown size={16} /> : <ChevronRight size={16} />}</div>
+                              </div>
+
+                              {/* v101: Przycisk kopiowania dla opisu transakcji */}
+                              {expandedDesc === t.id && (
+                                 <div className="col-span-full mt-2 p-4 bg-slate-50 dark:bg-slate-800/50 rounded-xl text-[10px] font-mono text-slate-600 dark:text-slate-400 break-all border-l-4 border-emerald-500 shadow-inner relative group">
+                                   <div className="pr-8">{t.description}</div>
+                                   <button 
+                                      onClick={(e) => { e.stopPropagation(); copyToClipboard(t.description); }} 
+                                      className="absolute top-4 right-4 p-2 bg-white dark:bg-slate-700 rounded-lg shadow-sm text-slate-400 hover:text-emerald-500 transition-colors"
+                                      title="Kopiuj opis do schowka"
+                                    >
+                                     <Copy size={14} />
+                                   </button>
+                                 </div>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </Card>
+              </motion.div>
+            )}
+
+            {view === 'settings' && (
+              <motion.div key="settings" initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-6">
+                
+                {/* 1. Użytkownicy (Fiolet) */}
+                <Card>
+                  <div className="p-5 flex justify-between items-center bg-purple-50/50 dark:bg-purple-900/10 border-b border-purple-100 dark:border-purple-800/50 cursor-pointer group" onClick={() => setIsCardsSettingsExpanded(!isCardsSettingsExpanded)}>
+                    <div className="flex items-center gap-4">
+                      <SectionTitle title="Karty i Użytkownicy" icon={UserIcon} colorClass="text-purple-900 dark:text-purple-400" />
+                    </div>
+                    <div className="flex items-center gap-4">
+                      <button 
+                        onClick={(e) => { e.stopPropagation(); setSettings({...settings, cards: {...settings.cards, [`${Date.now()}`.slice(-4)]: {name:"NOWA", color:"#dbeafe"}}}); setIsCardsSettingsExpanded(true); }} 
+                        className="flex items-center gap-1.5 px-3 py-1.5 bg-purple-600 text-white rounded-lg shadow-md active:scale-95 transition-all text-[10px] font-black uppercase tracking-widest hover:bg-purple-700"
+                      >
+                        <Plus size={14}/> Dodaj
+                      </button>
+                      <div className="w-8 h-8 rounded-full bg-purple-100 dark:bg-purple-800/50 flex items-center justify-center group-hover:bg-purple-200 transition-colors text-purple-600">{isCardsSettingsExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}</div>
+                    </div>
+                  </div>
+                  <AnimatePresence>
+                    {isCardsSettingsExpanded && (
+                      <motion.div initial={{ height:0 }} animate={{ height:'auto' }} exit={{ height:0 }} className="overflow-hidden">
+                        <div className="p-6 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 bg-purple-50/30 dark:bg-purple-900/5">
+                          {Object.entries(settings.cards || {}).map(([id, data]) => (
+                            <div key={id} className="flex gap-2 items-center p-2 bg-white dark:bg-slate-800 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm hover:shadow-md transition-shadow">
+                              <input value={id} onChange={e => { const n = {...settings.cards}; const d = n[id]; delete n[id]; n[e.target.value] = d; setSettings({...settings, cards: n}); }} className="w-14 p-2 bg-slate-50 dark:bg-slate-900 rounded-xl text-center outline-none focus:ring-2 ring-purple-500/20 font-mono text-[10px] font-bold" placeholder="Num" />
+                              <input value={data.name} onChange={e => { const n = {...settings.cards}; n[id].name = e.target.value.toUpperCase(); setSettings({...settings, cards: n}); }} className="flex-1 p-2 bg-slate-50 dark:bg-slate-900 rounded-xl text-[10px] font-black uppercase outline-none focus:ring-2 ring-purple-500/20" placeholder="Nazwa" />
+                              <input type="color" value={data.color} onChange={e => { const n = {...settings.cards}; n[id].color = e.target.value; setSettings({...settings, cards: n}); }} className="w-8 h-8 rounded-full border-2 border-white dark:border-slate-800 shadow-sm bg-transparent cursor-pointer flex-shrink-0" />
+                              <button onClick={() => { const n = {...settings.cards}; delete n[id]; setSettings({...settings, cards: n}); }} className="p-2 text-rose-300 hover:text-rose-600 bg-rose-50 dark:bg-rose-900/20 hover:bg-rose-100 rounded-xl transition-colors"><Trash2 size={14}/></button>
+                            </div>
+                          ))}
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </Card>
+
+                {/* 2. Rachunki (Niebieski) */}
+                <Card>
+                  <div className="p-5 flex justify-between items-center bg-blue-50/50 dark:bg-blue-900/10 border-b border-blue-100 dark:border-blue-800/50 cursor-pointer group" onClick={() => setIsAccountsSettingsExpanded(!isAccountsSettingsExpanded)}>
+                    <div className="flex items-center gap-4">
+                      <SectionTitle title="Mapowanie Rachunków" icon={Layers} colorClass="text-blue-900 dark:text-blue-400" />
+                    </div>
+                    <div className="flex items-center gap-4">
+                      <button 
+                        onClick={(e) => { 
+                          e.stopPropagation(); 
+                          const newId = Object.keys(settings.accountNames).length > 0 ? Math.max(...Object.keys(settings.accountNames).map(k => parseInt(k) || 0)) + 1 : 1;
+                          setSettings({...settings, accountNames: {...settings.accountNames, [newId]: {name: "NOWY RACHUNEK", icon: "🏦", color: "#e2e8f0"}}}); 
+                          setIsAccountsSettingsExpanded(true);
+                        }} 
+                        className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 text-white rounded-lg shadow-md active:scale-95 transition-all text-[10px] font-black uppercase tracking-widest hover:bg-blue-700"
+                      >
+                        <Plus size={14}/> Dodaj
+                      </button>
+                      <div className="w-8 h-8 rounded-full bg-blue-100 dark:bg-blue-800/50 flex items-center justify-center group-hover:bg-blue-200 transition-colors text-blue-600">{isAccountsSettingsExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}</div>
+                    </div>
+                  </div>
+                  <AnimatePresence>
+                    {isAccountsSettingsExpanded && (
+                      <motion.div initial={{ height:0 }} animate={{ height:'auto' }} exit={{ height:0 }} className="overflow-hidden">
+                        <div className="p-6 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 bg-blue-50/30 dark:bg-blue-900/5">
+                          {Object.entries(settings.accountNames).map(([idx, data]) => (
+                            <div key={idx} className="flex gap-2 items-center p-2 bg-white dark:bg-slate-800 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm hover:shadow-md transition-shadow">
+                              <span className="w-10 text-center text-[8px] font-black text-slate-400 uppercase tracking-tighter">Sek. {idx}</span>
+                              <input value={data.icon} onChange={e => { const n = {...settings.accountNames}; n[idx].icon = e.target.value; setSettings({...settings, accountNames: n}); }} className="w-10 p-2 bg-slate-50 dark:bg-slate-900 rounded-xl text-center outline-none focus:ring-2 ring-blue-500/20" />
+                              <input value={data.name} onChange={e => { const n = {...settings.accountNames}; n[idx].name = e.target.value.toUpperCase(); setSettings({...settings, accountNames: n}); }} className="flex-1 p-2 bg-slate-50 dark:bg-slate-900 rounded-xl text-[10px] font-black uppercase outline-none focus:ring-2 ring-blue-500/20" />
+                              <input type="color" value={data.color} onChange={e => { const n = {...settings.accountNames}; n[idx].color = e.target.value; setSettings({...settings, accountNames: n}); }} className="w-8 h-8 rounded-full border-2 border-white dark:border-slate-800 shadow-sm bg-transparent cursor-pointer flex-shrink-0" />
+                              <button onClick={() => { const n = {...settings.accountNames}; delete n[idx]; setSettings({...settings, accountNames: n}); }} className="p-2 text-rose-300 hover:text-rose-600 bg-rose-50 dark:bg-rose-900/20 hover:bg-rose-100 rounded-xl transition-colors"><Trash2 size={14}/></button>
+                            </div>
+                          ))}
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </Card>
+
+                {/* 3. Przychody (Zielony) */}
+                <Card>
+                  <div className="p-5 flex justify-between items-center bg-emerald-50/50 dark:bg-emerald-900/10 border-b border-emerald-100 dark:border-emerald-800/50 cursor-pointer group" onClick={() => setIsIncomeSettingsExpanded(!isIncomeSettingsExpanded)}>
+                    <div className="flex items-center gap-4">
+                      <SectionTitle title="Źródła Przychodów" icon={PiggyBank} colorClass="text-emerald-900 dark:text-emerald-400" />
+                    </div>
+                    <div className="flex items-center gap-4">
+                      <button 
+                        onClick={(e) => { 
+                          e.stopPropagation(); 
+                          const n = settings.incomeSources || {};
+                          setSettings({...settings, incomeSources: {...n, [`! NOWE ŹRÓDŁO ${Date.now()}`]: {icon:"📥", color:"#34d399", rules:[]}}});
+                          setIsIncomeSettingsExpanded(true);
+                        }} 
+                        className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 text-white rounded-lg shadow-md active:scale-95 transition-all text-[10px] font-black uppercase tracking-widest hover:bg-emerald-700"
+                      >
+                        <Plus size={14}/> Dodaj Źródło
+                      </button>
+                      <div className="w-8 h-8 rounded-full bg-emerald-100 dark:bg-emerald-800/50 flex items-center justify-center group-hover:bg-emerald-200 transition-colors text-emerald-600">{isIncomeSettingsExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}</div>
+                    </div>
+                  </div>
+                  <AnimatePresence>
+                    {isIncomeSettingsExpanded && (
+                      <motion.div initial={{ height:0 }} animate={{ height:'auto' }} exit={{ height:0 }} className="overflow-hidden bg-emerald-50/10 dark:bg-emerald-900/5">
+                        <div className="p-6 space-y-4">
+                          {sortedIncomeSources.map(([name, cat]) => {
+                            const isOpen = openIncomeId === name;
+                            return (
+                              <div key={name} className={`bg-white dark:bg-slate-800 rounded-2xl border transition-all shadow-sm ${isOpen ? 'border-emerald-300 ring-4 ring-emerald-50 dark:ring-emerald-900/30' : 'border-slate-200 dark:border-slate-700 hover:border-emerald-200'}`}>
+                                <div className="p-4 flex items-center justify-between cursor-pointer" onClick={() => setOpenIncomeId(isOpen ? null : name)}>
+                                  <div className="flex items-center gap-4">
+                                    <div className="w-10 h-10 flex items-center justify-center bg-slate-50 dark:bg-slate-900 rounded-xl text-xl shadow-sm border border-slate-100 dark:border-slate-700">{cat.icon}</div>
+                                    <span className="font-black text-sm uppercase tracking-tighter">{name}</span>
+                                  </div>
+                                  <div className="flex items-center gap-6">
+                                    <div className="text-slate-400 bg-slate-50 dark:bg-slate-900 p-1.5 rounded-lg">{isOpen ? <ChevronUp size={16}/> : <ChevronDown size={16}/>}</div>
+                                  </div>
+                                </div>
+                                <AnimatePresence>
+                                  {isOpen && (
+                                    <motion.div initial={{height:0, opacity:0}} animate={{height:'auto', opacity:1}} exit={{height:0, opacity:0}} className="overflow-hidden border-t border-slate-100 dark:border-slate-700">
+                                      <div className="p-5 bg-slate-50/50 dark:bg-slate-900/50 rounded-b-2xl space-y-5">
+                                        <div className="flex flex-wrap gap-3 items-center">
+                                          <input type="text" value={cat.icon} onChange={e => { const n = {...settings.incomeSources}; n[name].icon = e.target.value; setSettings({...settings, incomeSources: n}); }} className="w-10 h-10 text-center bg-white dark:bg-slate-800 rounded-xl outline-none text-xl border border-slate-200 dark:border-slate-700 focus:border-emerald-500 shadow-sm" title="Ikona" />
+                                          <div className="flex-1 min-w-[200px] bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 shadow-sm focus-within:border-emerald-500">
+                                            <EditableText initialValue={name} onSave={val => { if (!val || val === name) return; const n = {...settings.incomeSources}; const d = n[name]; delete n[name]; n[val] = d; setSettings({...settings, incomeSources: n}); setOpenIncomeId(val); }} className="font-black text-xs uppercase w-full bg-transparent" />
+                                          </div>
+                                          <button onClick={() => { const n = {...settings.incomeSources}; delete n[name]; setSettings({...settings, incomeSources: n}); }} className="p-3 text-rose-400 hover:text-rose-600 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl shadow-sm hover:border-rose-200 hover:bg-rose-50 transition-all"><Trash2 size={16}/></button>
+                                        </div>
+                                        <div>
+                                          <span className="text-[9px] font-black uppercase tracking-widest text-slate-400 block mb-3">Słowa Kluczowe (Reguły)</span>
+                                          <div className="flex flex-wrap gap-2 items-center">
+                                            {cat.rules?.map((rule, idx) => (
+                                              <div key={idx} className="flex items-center gap-1.5 px-3 py-1 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 rounded-lg border border-slate-200 dark:border-slate-700 shadow-sm text-[10px] font-bold group">
+                                                <EditableText initialValue={rule.kw} onSave={val => { if (!val || val === rule.kw) return; const n = {...settings.incomeSources}; n[name].rules[idx].kw = val.toUpperCase(); setSettings({...settings, incomeSources: n}); }} className="uppercase border-none shadow-none px-0" />
+                                                <X size={12} className="ml-1 text-slate-300 cursor-pointer hover:text-rose-500" onClick={() => { const n = {...settings.incomeSources}; n[name].rules.splice(idx, 1); setSettings({...settings, incomeSources: n}); }} />
+                                              </div>
+                                            ))}
+                                            {newRuleForm === name ? (
+                                              <div className="flex items-center gap-2 p-1 bg-white dark:bg-slate-800 border border-emerald-400 rounded-lg shadow-sm">
+                                                <input autoFocus value={newRuleKw} onChange={e => setNewRuleKw(e.target.value)} onKeyDown={e => {if(e.key === 'Enter') handleAddRule(name, true)}} className="bg-transparent text-[10px] font-bold uppercase outline-none w-24 px-2" placeholder="FRAZA..." />
+                                                <button onClick={() => handleAddRule(name, true)} className="text-emerald-600 hover:text-emerald-700 bg-emerald-50 dark:bg-emerald-900/30 p-1 rounded-md"><Plus size={12}/></button>
+                                                <button onClick={() => {setNewRuleForm(null); setNewRuleKw("");}} className="text-slate-400 hover:text-rose-500 p-1"><X size={12}/></button>
+                                              </div>
+                                            ) : (
+                                              <button onClick={() => {setNewRuleForm(name); setNewRuleKw("");}} className="flex items-center gap-1 px-3 py-1.5 bg-emerald-50 dark:bg-emerald-900/10 text-emerald-600 dark:text-emerald-400 rounded-lg border border-dashed border-emerald-300 text-[10px] font-black uppercase hover:bg-emerald-100 transition-colors">
+                                                <Plus size={12}/> Dodaj Regułę
+                                              </button>
+                                            )}
+                                          </div>
+                                        </div>
+                                      </div>
+                                    </motion.div>
+                                  )}
+                                </AnimatePresence>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </Card>
+
+                {/* 4. Kategorie Kosztów (Czerwony/Różowy) */}
+                <Card>
+                  <div className="p-5 flex justify-between items-center bg-rose-50/50 dark:bg-rose-900/10 border-b border-rose-100 dark:border-rose-800/50 cursor-pointer group" onClick={() => setIsCategoriesSettingsExpanded(!isCategoriesSettingsExpanded)}>
+                    <div className="flex items-center gap-4">
+                      <SectionTitle title="KATEGORIE KOSZTÓW" icon={Tag} colorClass="text-rose-900 dark:text-rose-400" />
+                    </div>
+                    <div className="flex items-center gap-4">
+                      <button 
+                        onClick={(e) => { 
+                          e.stopPropagation(); 
+                          setSettings({...settings, categories: {...settings.categories, [`! NOWA KATEGORIA ${Date.now()}`]: {icon:"📁", color:"#f1f5f9", limit:0, rules:[]}}});
+                          setIsCategoriesSettingsExpanded(true);
+                        }} 
+                        className="flex items-center gap-1.5 px-3 py-1.5 bg-rose-600 text-white rounded-lg shadow-md active:scale-95 transition-all text-[10px] font-black uppercase tracking-widest hover:bg-rose-700"
+                      >
+                        <Plus size={14}/> Dodaj Kategorię
+                      </button>
+                      <div className="w-8 h-8 rounded-full bg-rose-100 dark:bg-rose-800/50 flex items-center justify-center group-hover:bg-rose-200 transition-colors text-rose-600">{isCategoriesSettingsExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}</div>
+                    </div>
+                  </div>
+                  <AnimatePresence>
+                    {isCategoriesSettingsExpanded && (
+                      <motion.div initial={{ height:0 }} animate={{ height:'auto' }} exit={{ height:0 }} className="overflow-hidden bg-rose-50/10 dark:bg-rose-900/5">
+                        <div className="p-6 space-y-4">
+                          {sortedCategories.map(([name, cat]) => {
+                            const isOpen = openCatId === name;
+                            return (
+                              <div key={name} className={`bg-white dark:bg-slate-800 rounded-2xl border transition-all shadow-sm ${isOpen ? 'border-rose-300 ring-4 ring-rose-50 dark:ring-rose-900/30' : 'border-slate-200 dark:border-slate-700 hover:border-slate-300'}`}>
+                                <div className="p-4 flex items-center justify-between cursor-pointer" onClick={() => setOpenCatId(isOpen ? null : name)}>
+                                  <div className="flex items-center gap-4">
+                                    <div className="w-10 h-10 flex items-center justify-center bg-slate-50 dark:bg-slate-900 rounded-xl text-xl shadow-sm border border-slate-100 dark:border-slate-700">{cat.icon}</div>
+                                    <span className="font-black text-sm uppercase tracking-tighter">{name}</span>
+                                  </div>
+                                  <div className="flex items-center gap-5">
+                                    <div className="flex items-center gap-2">
+                                      <div className="w-3 h-3 rounded-full shadow-sm flex-shrink-0" style={{backgroundColor: cat.color}} />
+                                    </div>
+                                    <div className="flex flex-col items-end hidden sm:flex w-[80px]">
+                                      <span className="text-[7px] font-black text-slate-400 uppercase tracking-widest">LIMIT</span>
+                                      <span className="text-[10px] font-bold tabular-nums text-slate-700 dark:text-slate-300">{formatCurrency(cat.limit || 0)}</span>
+                                    </div>
+                                    <div className="text-slate-400 bg-slate-50 dark:bg-slate-900 p-1.5 rounded-lg">{isOpen ? <ChevronUp size={16}/> : <ChevronDown size={16}/>}</div>
+                                  </div>
+                                </div>
+                                <AnimatePresence>
+                                  {isOpen && (
+                                    <motion.div initial={{height:0, opacity:0}} animate={{height:'auto', opacity:1}} exit={{height:0, opacity:0}} className="overflow-hidden border-t border-slate-100 dark:border-slate-700">
+                                      <div className="p-5 bg-slate-50/50 dark:bg-slate-900/50 rounded-b-2xl space-y-5">
+                                        <div className="flex flex-wrap gap-3 items-center">
+                                          <input type="text" value={cat.icon} onChange={e => { const n = {...settings.categories}; n[name].icon = e.target.value; setSettings({...settings, categories: n}); }} className="w-10 h-10 text-center bg-white dark:bg-slate-800 rounded-xl outline-none text-xl border border-slate-200 dark:border-slate-700 focus:border-rose-500 shadow-sm" title="Ikona" />
+                                          <div className="flex-1 min-w-[150px] bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 shadow-sm focus-within:border-rose-500">
+                                            <EditableText initialValue={name} onSave={val => { if (!val || val === name) return; const n = {...settings.categories}; const d = n[name]; delete n[name]; n[val] = d; setSettings({...settings, categories: n}); setOpenCatId(val); }} className="font-black text-xs uppercase w-full bg-transparent" />
+                                          </div>
+                                          <div className="flex items-center gap-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl p-2 shadow-sm">
+                                            <span className="text-[8px] font-black text-slate-400 uppercase px-1">KOLOR:</span>
+                                            <input type="color" value={cat.color} onChange={e => { const n = {...settings.categories}; n[name].color = e.target.value; setSettings({...settings, categories: n}); }} className="w-6 h-6 rounded-md cursor-pointer border-none p-0 bg-transparent" />
+                                          </div>
+                                          <div className="flex items-center gap-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl p-2 shadow-sm">
+                                            <span className="text-[8px] font-black text-slate-400 uppercase px-1">LIMIT (M-C):</span>
+                                            <input type="number" value={Number.isNaN(cat.limit) || cat.limit === null ? '' : cat.limit} onChange={e => { const val = e.target.value; const n = {...settings.categories}; n[name].limit = val === '' ? 0 : parseFloat(val); setSettings({...settings, categories: n}); }} className="bg-transparent text-[10px] font-black w-20 outline-none tabular-nums text-slate-700 dark:text-slate-300" placeholder="Brak" />
+                                          </div>
+                                          <button onClick={() => { const n = {...settings.categories}; delete n[name]; setSettings({...settings, categories: n}); }} className="p-3 text-rose-400 hover:text-rose-600 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl shadow-sm hover:border-rose-200 hover:bg-rose-50 transition-all"><Trash2 size={16}/></button>
+                                        </div>
+                                        <div>
+                                          <span className="text-[9px] font-black uppercase tracking-widest text-slate-400 block mb-3">Słowa Kluczowe (Reguły)</span>
+                                          <div className="flex flex-wrap gap-2 items-center">
+                                            {cat.rules?.map((rule, idx) => (
+                                              <div key={idx} className="flex items-center gap-1.5 px-3 py-1 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 rounded-lg border border-slate-200 dark:border-slate-700 shadow-sm text-[10px] font-bold group">
+                                                <EditableText initialValue={rule.kw} onSave={val => { if (!val || val === rule.kw) return; const n = {...settings.categories}; n[name].rules[idx].kw = val.toUpperCase(); setSettings({...settings, categories: n}); }} className="uppercase border-none shadow-none px-0" />
+                                                <span className="text-[8px] font-mono text-slate-400 bg-slate-50 dark:bg-slate-900 px-1 py-0.5 rounded flex items-center gap-1">
+                                                  [
+                                                  <EditableNumber 
+                                                    initialValue={rule.min} 
+                                                    onSave={val => { 
+                                                      const n = {...settings.categories}; 
+                                                      n[name].rules[idx].min = isNaN(parseFloat(val)) ? -1000000 : parseFloat(val); 
+                                                      setSettings({...settings, categories: n}); 
+                                                    }} 
+                                                    placeholder="MIN" 
+                                                  />
+                                                  :
+                                                  <EditableNumber 
+                                                    initialValue={rule.max} 
+                                                    onSave={val => { 
+                                                      const n = {...settings.categories}; 
+                                                      n[name].rules[idx].max = isNaN(parseFloat(val)) ? 1000000 : parseFloat(val); 
+                                                      setSettings({...settings, categories: n}); 
+                                                    }} 
+                                                    placeholder="MAX" 
+                                                  />
+                                                  ]
+                                                </span>
+                                                <X size={12} className="ml-1 text-slate-300 cursor-pointer hover:text-rose-500" onClick={() => { const n = {...settings.categories}; n[name].rules.splice(idx, 1); setSettings({...settings, categories: n}); }} />
+                                              </div>
+                                            ))}
+                                            {newRuleForm === name ? (
+                                              <div className="flex items-center gap-2 p-1.5 bg-white dark:bg-slate-800 border border-blue-400 rounded-xl shadow-sm">
+                                                <input autoFocus value={newRuleKw} onChange={e => setNewRuleKw(e.target.value)} onKeyDown={e => {if(e.key === 'Enter') handleAddRule(name, false)}} className="bg-slate-50 dark:bg-slate-900 text-[10px] font-bold uppercase outline-none w-24 px-2 py-1.5 rounded-lg" placeholder="FRAZA..." />
+                                                <input type="number" value={Number.isNaN(newRuleMin) ? '' : newRuleMin} onChange={e => setNewRuleMin(parseFloat(e.target.value))} onKeyDown={e => {if(e.key === 'Enter') handleAddRule(name, false)}} className="bg-slate-50 dark:bg-slate-900 text-[10px] font-bold outline-none w-16 px-2 py-1.5 rounded-lg" placeholder="MIN" />
+                                                <span className="text-slate-300">-</span>
+                                                <input type="number" value={Number.isNaN(newRuleMax) ? '' : newRuleMax} onChange={e => setNewRuleMax(parseFloat(e.target.value))} onKeyDown={e => {if(e.key === 'Enter') handleAddRule(name, false)}} className="bg-slate-50 dark:bg-slate-900 text-[10px] font-bold outline-none w-16 px-2 py-1.5 rounded-lg" placeholder="MAX" />
+                                                <button onClick={() => handleAddRule(name, false)} className="text-blue-600 hover:text-blue-700 bg-blue-50 dark:bg-blue-900/30 p-1.5 rounded-lg ml-1"><Plus size={14}/></button>
+                                                <button onClick={() => {setNewRuleForm(null); setNewRuleKw(""); setNewRuleMin(""); setNewRuleMax("");}} className="text-slate-400 hover:text-rose-500 p-1.5"><X size={14}/></button>
+                                              </div>
+                                            ) : (
+                                              <button onClick={() => {setNewRuleForm(name); setNewRuleKw("");}} className="flex items-center gap-1 px-3 py-1.5 bg-blue-50 dark:bg-blue-900/10 text-blue-600 dark:text-blue-400 rounded-lg border border-dashed border-blue-300 text-[10px] font-black uppercase hover:bg-blue-100 transition-colors">
+                                                <Plus size={12}/> Dodaj Regułę
+                                              </button>
+                                            )}
+                                          </div>
+                                        </div>
+                                      </div>
+                                    </motion.div>
+                                  )}
+                                </AnimatePresence>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </Card>
+                <div className="h-32" />
+              </motion.div>
+            )}
+          </div>
+        )}
+      </main>
+
+      <style>{`
+        .custom-scrollbar::-webkit-scrollbar { width: 4px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 10px; }
+        .tabular-nums { font-variant-numeric: tabular-nums; }
+        input[type=\"color\"]::-webkit-color-swatch-wrapper { padding: 0; }
+        input[type=\"color\"]::-webkit-color-swatch { border: none; border-radius: 4px; }
+      `}</style>
+    </div>
+  );
+}
